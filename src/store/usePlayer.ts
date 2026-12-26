@@ -47,6 +47,7 @@ export interface PlayerActions {
   cycleRepeat: () => void;
   removeFromQueue: (trackId: string) => void;
   closePlayer: () => void;
+  restoreVolume: () => void;
   handleEnded: () => void;
   handlePlaybackError: (message?: string) => void;
   syncPosition: (seconds: number) => void;
@@ -128,7 +129,6 @@ export const usePlayer = create<PlayerState & PlayerActions>()((set, get) => {
 
   return {
     ...initialState,
-    volume: readStoredVolume(),
 
     playQueue: (tracks, startIndex = 0) => {
       const playable = tracks.filter((track) => Boolean(track?.audioUrl));
@@ -151,10 +151,13 @@ export const usePlayer = create<PlayerState & PlayerActions>()((set, get) => {
 
       if (context && context.length > 0) {
         const nextQueue = context.filter((item) => Boolean(item?.audioUrl));
-        const index = Math.max(
-          0,
-          nextQueue.findIndex((item) => item.id === track.id),
-        );
+        let index = nextQueue.findIndex((item) => item.id === track.id);
+        if (index === -1) {
+          // The clicked track was filtered out of the context (or belongs to
+          // another list); prepend it so the right song always plays.
+          nextQueue.unshift(track);
+          index = 0;
+        }
         set({ queue: nextQueue, index });
         startTrack(index, true);
         return;
@@ -321,6 +324,18 @@ export const usePlayer = create<PlayerState & PlayerActions>()((set, get) => {
         queue: nextQueue,
         index: removeIndex < index ? index - 1 : index,
       });
+    },
+
+    restoreVolume: () => {
+      // Read after mount so the server-rendered markup and the first client
+      // render agree on the default volume.
+      const stored = readStoredVolume();
+      const audio = getAudioElement();
+      if (audio) {
+        audio.volume = stored;
+        audio.muted = get().muted;
+      }
+      set({ volume: stored });
     },
 
     closePlayer: () => {

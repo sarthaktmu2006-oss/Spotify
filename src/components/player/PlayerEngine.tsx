@@ -68,6 +68,10 @@ export function PlayerEngine() {
   const error = usePlayer((state) => state.error);
 
   useEffect(() => {
+    usePlayer.getState().restoreVolume();
+  }, []);
+
+  useEffect(() => {
     if (!error) return;
     toast.error("Playback problem", { description: error, id: "playback-error" });
   }, [error]);
