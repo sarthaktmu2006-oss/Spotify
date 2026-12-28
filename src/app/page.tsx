@@ -1,13 +1,17 @@
 "use client";
 
+import { CatalogSetupNotice } from "@/components/music/CatalogSetupNotice";
 import { CommunityShelf } from "@/components/music/CommunityShelf";
 import { JamendoShelf } from "@/components/music/JamendoShelf";
 import { QuickAccess } from "@/components/music/QuickAccess";
+import { ShelfSkeleton } from "@/components/ui/SkeletonLoader";
 import { useGreeting } from "@/hooks/useGreeting";
+import { useJamendoStatus } from "@/hooks/useJamendoStatus";
 import { HOME_SHELVES } from "@/lib/constants";
 
 export default function HomePage() {
   const greeting = useGreeting();
+  const jamendoConfigured = useJamendoStatus();
 
   return (
     <div className="space-y-9 pb-6">
@@ -23,14 +27,22 @@ export default function HomePage() {
 
       <QuickAccess />
 
+      {jamendoConfigured === false ? <CatalogSetupNotice /> : null}
+
       <div className="space-y-9">
-        {HOME_SHELVES.map((shelf) =>
-          shelf.source === "community" ? (
-            <CommunityShelf key={shelf.id} />
-          ) : (
-            <JamendoShelf key={shelf.id} shelf={shelf} />
-          ),
-        )}
+        {HOME_SHELVES.map((shelf) => {
+          if (shelf.source === "community") return <CommunityShelf key={shelf.id} />;
+          if (jamendoConfigured === false) return null;
+          if (jamendoConfigured === null) {
+            return (
+              <div key={shelf.id} className="space-y-3" aria-hidden="true">
+                <div className="h-6 w-48 animate-pulse rounded bg-white/10" />
+                <ShelfSkeleton count={5} />
+              </div>
+            );
+          }
+          return <JamendoShelf key={shelf.id} shelf={shelf} />;
+        })}
       </div>
 
       <footer className="border-t border-white/10 pt-5 text-xs leading-relaxed text-muted">
