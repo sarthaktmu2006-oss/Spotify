@@ -163,7 +163,9 @@ Notes:
 
 - Only the **anon / publishable** key is used. The **service_role** key is never referenced anywhere in the codebase.
 - The Jamendo client id is read **server-side only** inside `/api/tracks`; the browser never calls Jamendo directly.
-- If `NEXT_PUBLIC_SUPABASE_*` is missing the app renders a “Configuration required” banner instead of crashing, and `NEXT_PUBLIC_JAMENDO_CLIENT_ID` being empty makes the shelf endpoints return a clear `MISSING_CLIENT_ID` error that the UI shows inline.
+- If `NEXT_PUBLIC_SUPABASE_*` is missing the app renders a “Configuration required” banner instead of crashing.
+- If `NEXT_PUBLIC_JAMENDO_CLIENT_ID` / `JAMENDO_CLIENT_ID` is empty, `GET /api/config` reports `jamendoConfigured: false` and the home and genre pages show a **“Music catalogue not connected yet”** panel with the exact steps to get a free Jamendo Client ID (the Jamendo shelves are hidden instead of showing errors). The shelf endpoints still answer `503 MISSING_CLIENT_ID` if called directly.
+- Supabase’s dashboard now labels the public key **publishable key** (`sb_publishable_…`). Both styles are accepted: `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or the legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` (`src/lib/env.ts` reads whichever is present).
 
 ---
 
