@@ -36,7 +36,10 @@ export function readEnv(): EnvResult {
   const errors: string[] = [];
 
   const url = read("NEXT_PUBLIC_SUPABASE_URL");
-  const anonKey = read("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+  // Supabase now issues "publishable" keys (sb_publishable_…) alongside the
+  // legacy anon JWT; either works with supabase-js, so accept both.
+  const anonKey =
+    read("NEXT_PUBLIC_SUPABASE_ANON_KEY") || read("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
 
   if (!url) {
     errors.push("NEXT_PUBLIC_SUPABASE_URL is missing.");
@@ -47,9 +50,11 @@ export function readEnv(): EnvResult {
   }
 
   if (!anonKey) {
-    errors.push("NEXT_PUBLIC_SUPABASE_ANON_KEY is missing.");
+    errors.push(
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) is missing.",
+    );
   } else if (anonKey.length < 30) {
-    errors.push("NEXT_PUBLIC_SUPABASE_ANON_KEY does not look like a Supabase key.");
+    errors.push("The Supabase key does not look valid.");
   }
 
   const jamendo = read("NEXT_PUBLIC_JAMENDO_CLIENT_ID");

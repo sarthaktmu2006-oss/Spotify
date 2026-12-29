@@ -4,6 +4,7 @@ import { ArrowLeft, Play } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { CatalogSetupNotice } from "@/components/music/CatalogSetupNotice";
 import { TrackList } from "@/components/music/TrackList";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -11,6 +12,7 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { TrackListSkeleton } from "@/components/ui/SkeletonLoader";
 import { useApiTracks } from "@/hooks/useApiTracks";
+import { useJamendoStatus } from "@/hooks/useJamendoStatus";
 import { findGenre } from "@/lib/constants";
 import { usePlayer } from "@/store/usePlayer";
 
@@ -18,10 +20,11 @@ export default function GenrePage() {
   const params = useParams<{ slug: string | string[] }>();
   const slug = Array.isArray(params?.slug) ? params.slug[0] : params?.slug;
   const genre = findGenre(slug);
+  const jamendoConfigured = useJamendoStatus();
 
   const { tracks, status, error, hasMore, loadMore, isLoadingMore, refresh, total } = useApiTracks(
     { mode: "genre", genre: slug ?? "" },
-    { enabled: Boolean(genre), limit: 24 },
+    { enabled: Boolean(genre) && jamendoConfigured !== false, limit: 24 },
   );
   const playQueue = usePlayer((state) => state.playQueue);
 
@@ -60,11 +63,13 @@ export default function GenrePage() {
         </p>
       </header>
 
+      {jamendoConfigured === false ? <CatalogSetupNotice /> : null}
+
       <div className="flex flex-wrap items-center gap-3">
         <Button
           size="lg"
           onClick={() => playQueue(tracks)}
-          disabled={tracks.length === 0}
+          disabled={tracks.length === 0 || jamendoConfigured === false}
           aria-label={`Play ${genre.label} tracks`}
         >
           <Play className="h-5 w-5 fill-current" strokeWidth={0} aria-hidden="true" />
@@ -72,7 +77,7 @@ export default function GenrePage() {
         </Button>
       </div>
 
-      {status === "loading" ? (
+      {jamendoConfigured === false ? null : status === "loading" ? (
         <TrackListSkeleton rows={10} />
       ) : status === "error" ? (
         <ErrorState
