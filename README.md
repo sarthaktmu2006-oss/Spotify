@@ -1,375 +1,558 @@
-# Soundify 🎧
+# Soundify
 
-A complete, production-quality music streaming web app inspired by Spotify — built with **Next.js 16 (App Router)**, **TypeScript**, **Tailwind CSS v4**, **Zustand**, **Supabase** (Auth + Postgres + Storage) and the **Jamendo Music API v3**.
+**Soundify** is a full-stack, Spotify-inspired music streaming app built with Next.js 16. It streams Creative Commons music from the Jamendo catalogue, hosts its own uploads in Supabase, and ships a secure administrator dashboard for managing the catalogue by hand — no external music API required.
 
-Soundify streams Creative Commons music from independent artists, lets listeners like songs, build playlists, upload their own MP3s, and keeps one persistent audio player running while you move around the app.
-
-> **Soundify is an independent demo project.** It is not affiliated with, endorsed by, or connected to Spotify. All branding, naming and artwork placeholders are original.
+> Soundify is an independent educational project. It is not affiliated with, endorsed by, or connected to Spotify, and it ships no Spotify assets.
 
 ---
 
-## 1. What is inside
+## Table of contents
 
-| Area | Implementation |
-| --- | --- |
-| Framework | Next.js **16.5.3** App Router, React **19.3**, TypeScript (strict) |
-| Styling | Tailwind CSS **v4** with a custom Spotify-inspired dark theme in `src/app/globals.css` |
-| State | Zustand stores: `usePlayer`, `useLibrary`, `useCommunity`, `useUi` |
-| Icons | Lucide React |
-| Auth | Supabase Auth via `@supabase/supabase-js` + cookie-based SSR sessions with `@supabase/ssr` |
-| Database | Supabase Postgres with Row Level Security on every table |
-| Storage | Supabase Storage buckets `songs` and `images` with owner-scoped write policies |
-| Catalog | Jamendo API v3 `/tracks` (server-side only, cached shelves, paginated search) |
-| Playback | One module-level `HTMLAudioElement` shared by the whole app |
-| Notifications | Sonner |
-| Validation | Zod (API query params, auth form, playlist form) + file type/size validation for uploads |
-
-### Code map
-
-```text
-.
-├── public/
-├── scripts/
-│   ├── mock-jamendo.mjs          # Jamendo-shaped stub for offline integration tests
-│   └── test-tracks-api.mjs       # 38 assertions against /api/tracks
-├── supabase/
-│   └── schema.sql                # Tables, indexes, RLS policies, buckets, storage policies
-├── src/
-│   ├── app/
-│   │   ├── api/tracks/route.ts   # GET /api/tracks (shelf | search | genre, paginated)
-│   │   ├── auth/callback/route.ts# OAuth / email-confirmation PKCE exchange
-│   │   ├── genre/[slug]/page.tsx # Paginated genre browsing
-│   │   ├── liked/page.tsx        # Liked Songs
-│   │   ├── library/page.tsx      # Playlists, uploads, saved music
-│   │   ├── playlist/[id]/page.tsx# Playlist detail (owner + public read-only)
-│   │   ├── search/page.tsx       # Debounced live search + genre browse
-│   │   ├── globals.css           # Theme tokens, scrollbars, range sliders, animations
-│   │   ├── layout.tsx            # Root layout (persistent shell + player)
-│   │   ├── not-found.tsx
-│   │   └── page.tsx              # Home: greeting, quick access, 9 live shelves
-│   ├── components/
-│   │   ├── auth/                 # AuthProvider, AuthModal, AuthErrorListener
-│   │   ├── layout/               # AppShell, Sidebar, Header, MobileNavigation, UserMenu…
-│   │   ├── music/                # SongCard, TrackRow, TrackList, ShelfSection, modals…
-│   │   ├── player/               # PlayerEngine, PlayerBar, NowPlayingSheet, SeekBar…
-│   │   └── ui/                   # Button, Modal, Slider, Skeleton, EmptyState, CoverImage…
-│   ├── hooks/                    # useApiTracks, useDebouncedValue, useGreeting
-│   ├── lib/
-│   │   ├── api-client.ts         # Typed client for /api/tracks
-│   │   ├── audio.ts              # Singleton HTMLAudioElement + error mapping
-│   │   ├── constants.ts          # Genres, shelves, upload limits
-│   │   ├── data.ts               # All Supabase reads/writes (RLS enforced)
-│   │   ├── env.ts                # Environment validation with readable messages
-│   │   ├── jamendo.ts            # Jamendo v3 adapter, normalisation, error mapping
-│   │   ├── utils.ts              # cn, formatters, greeting, dedupe
-│   │   └── supabase/            # client.ts, server.ts, middleware.ts
-│   ├── proxy.ts                  # Next 16 proxy = session refresh (middleware)
-│   ├── store/                    # usePlayer, useLibrary, useCommunity, useUi
-│   └── types/music.ts            # Shared Track / Playlist / API types
-├── .env.local.example
-├── .gitignore
-├── next.config.ts
-├── package.json
-└── README.md
-```
+1. [Project overview and purpose](#1-project-overview-and-purpose)
+2. [Features and functionality](#2-features-and-functionality)
+3. [Technology stack](#3-technology-stack)
+4. [Project folder structure](#4-project-folder-structure)
+5. [Installation instructions](#5-installation-instructions)
+6. [Environment variable configuration](#6-environment-variable-configuration)
+7. [Supabase setup instructions](#7-supabase-setup-instructions)
+8. [Development server commands](#8-development-server-commands)
+9. [Database and storage configuration](#9-database-and-storage-configuration)
+10. [Music upload and management](#10-music-upload-and-management)
+11. [Testing and verification](#11-testing-and-verification)
+12. [Future improvements](#12-future-improvements)
+13. [Security model](#13-security-model)
+14. [Troubleshooting](#14-troubleshooting)
+15. [Licences and attribution](#15-licences-and-attribution)
 
 ---
 
-## 2. Features
+## 1. Project overview and purpose
+
+Soundify is a working music player with a real backend — not a UI mock-up. Its goals are:
+
+- **Listen** to a large Creative Commons catalogue (Jamendo API v3) through one persistent audio element.
+- **Own your music** — an administrator can upload MP3s with cover art and metadata straight into Supabase Storage and Postgres, and those songs immediately behave like any other track in the app: searchable, likeable, playable, addable to playlists.
+- **Keep user data private** — every user-owned table is protected by Row Level Security; the browser only ever holds the public (anon/publishable) key.
+- **Look the part** — a dark, responsive interface (black canvas, `#121212` panels, `#1ED760` accent) with skeletons, empty states and error states everywhere.
+
+Everything the UI displays comes from a real source: Jamendo, Supabase Storage, or Postgres. There is no seeded fake catalogue and no placeholder audio URL anywhere in the codebase.
+
+---
+
+## 2. Features and functionality
 
 ### Listening
 
-- **Home** — time-aware greeting, Liked Songs quick access, recent playlists, and nine shelves (Trending Now, Chill & Lo-Fi, Electronic & Beats, Pop, Rock & Alternative, Hip-Hop, Jazz & Classical, Ambient & Dance, Community Uploads) with real Jamendo data, skeleton loaders, empty and error states, plus a **Play all** control that loads the shelf into the queue.
-- **Search** — 350 ms debounced search across Jamendo (track *and* artist queries merged and de-duplicated) plus community uploads; keyboard navigation with ↑/↓, genre browse cards when the box is empty.
-- **Genre pages** — paginated browsing (`Load more`) using Jamendo fuzzy tags.
-- **Player** — one persistent `HTMLAudioElement` mounted in the root layout, so playback survives route changes. Shuffle, Repeat Off / All / One, previous/next, seek, volume + mute (persisted in `localStorage`), buffering indicator, playback-error reporting, Media Session metadata, and keyboard shortcuts (`Space`, `←`, `→`, `M`).
-- **Now Playing sheet** — full-screen mobile player with large artwork, seek bar, transport controls, volume, like button, “Up next” queue and attribution links.
+- Home page with greeting, quick access tiles and multiple shelves (trending, chill, electronic, pop, rock, hip-hop, jazz & classical, ambient & dance) plus **Community Uploads**.
+- Full-length player bar: play/pause, previous/next, shuffle, repeat (off / all / one), seek bar, volume + mute, keyboard shortcuts (`Space`, `←`, `→`, `M`, `S`), progress persisted while navigating.
+- Now Playing sheet (mobile-friendly details view) with artwork, credits and Jamendo attribution link.
+- Debounced search across Jamendo and your own catalogue, with genre browsing pages.
 
 ### Accounts and library
 
-- Email/password **sign up**, **log in**, **log out**, password visibility toggle, inline Zod validation, loading and error states.
-- **Google and GitHub OAuth** wired through `supabase.auth.signInWithOAuth` → `/auth/callback` (needs provider credentials in the Supabase dashboard — see §7).
-- **Session persistence & refresh** through `@supabase/ssr` cookies plus a root `proxy.ts` that refreshes the session on every request. Auth state changes re-render the UI automatically.
-- **Liked Songs** — purple gradient header, live count, total runtime, Play all, unlike from the row menu, skeletons, empty state, login prompt when signed out.
-- **Playlists** — create, rename, edit description, toggle public/private, delete (with confirmation), add/remove tracks, play individual tracks or the whole playlist. Persisted in Postgres.
-- **Uploads** — MP3 (≤ 20 MB) plus optional cover (≤ 4 MB, JPG/PNG/WebP), browser-read duration, storage upload into your own `user-id/` folder, metadata insert, orphan cleanup if the insert fails, instant playback and a refreshed Community Uploads shelf.
-- **Your Library** — playlists, saved music and your uploads in one place.
+- Email/password sign-up and sign-in (Supabase Auth) with a clear "check your inbox" confirmation state; optional Google/GitHub OAuth once providers are configured.
+- **Liked songs** page with optimistic like/unlike.
+- **Playlists**: create, rename, make public/private, add/remove tracks, delete, with a public playlist view.
+- **Library**: playlists, liked songs and personal uploads in one place.
+- Session refresh handled by middleware, so signed-in state survives reloads.
+
+### Catalogue (`/catalogue`)
+
+Built entirely from real rows in `custom_songs`:
+
+- **Recently Added** — newest uploads.
+- **Trending Songs** — ranked by real like totals (aggregate only).
+- **Popular Artists** — grouped from the artist field, click to filter.
+- **Albums** — grouped from the album field, click to filter.
+- **Genres** — generated from the genres actually present, with counts.
+- **All Songs** — searchable, filterable full list with play, like, add-to-playlist and duration.
+- Empty, loading and error states for every section; the page explains how songs get here when the catalogue is empty.
+
+### Administration (`/admin`)
+
+- Gated by membership of the `app_admins` table; everyone else sees an "administrator access required" screen.
+- **Upload music**: MP3 (up to 20 MB) + cover art (JPG/PNG/WebP, up to 4 MB), title, artist, album, genre, release year, description.
+- **Manage songs**: sortable/searchable table with cover, title, album, year, artist, genre, length, date added and like count; edit metadata; replace audio; replace or remove cover; delete with confirmation.
+- Durations are read in the browser from the actual file, uploaded files are rolled back if the database write fails, and replaced media is cleaned out of storage after a successful save.
+- Stats row (songs / artists / albums / total likes) and inline status while uploading.
+- Every mutation refreshes the home shelf, catalogue and library through a shared store version counter.
 
 ### Design and UX
 
-- True black `#000000` canvas, `#121212` panels, `#1ED760` accent, secondary text tokens, rounded cards, custom dark scrollbars, shimmer skeletons, subtle hover/active states, focus rings everywhere.
-- Desktop: 288 px sidebar, sticky header with back/forward, independently scrolling content, player pinned to the bottom.
-- Mobile: compact header, bottom navigation (Home / Search / Your Library), mini-player above it that opens the full-screen Now Playing sheet, no horizontal overflow.
+- Custom dark theme tokens (`--color-bg`, `--color-panel`, `--color-accent`, …) in `src/app/globals.css`.
+- Accessible dialogs (focus trap, Escape, restore focus), `aria-*` labelling, visible focus rings, skip-to-content link.
+- Skeleton loaders, empty states and retryable error states for every asynchronous surface.
+- Responsive: sidebars on desktop, bottom navigation on mobile.
 
 ---
 
-## 3. Requirements
+## 3. Technology stack
 
-- Node.js **20.9+** (verified on Node 22)
+| Layer | Choice |
+| --- | --- |
+| Framework | Next.js 16.5 (App Router, `src/` directory, Turbopack) |
+| Language | TypeScript 5 (strict) |
+| UI | React 19, Tailwind CSS 4 |
+| State | Zustand 5 (`usePlayer`, `useLibrary`, `useCommunity`, `useUi`) |
+| Icons | Lucide React |
+| Toasts | Sonner |
+| Validation | Zod 4 |
+| Backend | Supabase (Postgres, Auth, Storage) via `@supabase/ssr` + `supabase-js` |
+| Music catalogue | Jamendo API v3 (server-side route handler) |
+| Tooling | ESLint 10 (`eslint-config-next`), `tsc --noEmit` |
+
+No UI kit, no ORM, no extra state library.
+
+---
+
+## 4. Project folder structure
+
+```text
+soundify/
+├── public/                        static assets (default Next.js icons only)
+├── scripts/
+│   ├── mock-jamendo.mjs           local Jamendo stub for integration tests
+│   └── test-tracks-api.mjs        38-assertion test of /api/tracks
+├── supabase/
+│   └── schema.sql                 full schema, RLS, triggers, storage policies
+├── src/
+│   ├── app/
+│   │   ├── page.tsx               home (shelves, community uploads)
+│   │   ├── catalogue/page.tsx     organised catalogue (recent/trending/artists/albums/genres/all)
+│   │   ├── search/page.tsx        debounced search + genre browse
+│   │   ├── genre/[slug]/page.tsx  Jamendo genre listing
+│   │   ├── liked/page.tsx         liked songs
+│   │   ├── library/page.tsx       playlists, likes, personal uploads
+│   │   ├── playlist/[id]/page.tsx playlist detail (public or owned)
+│   │   ├── admin/page.tsx         administrator gate + dashboard
+│   │   ├── api/tracks/route.ts    Jamendo proxy (server key, caching, pagination)
+│   │   ├── api/config/route.ts    runtime feature flags for the UI
+│   │   ├── auth/callback/route.ts OAuth code exchange
+│   │   ├── layout.tsx             root layout, fonts, providers
+│   │   ├── globals.css            design tokens + utilities
+│   │   └── not-found.tsx          404
+│   ├── components/
+│   │   ├── admin/                 AdminDashboard, SongFormModal
+│   │   ├── auth/                  provider, modal, error listener
+│   │   ├── layout/                AppShell, Sidebar, Header, MobileNavigation, UserMenu…
+│   │   ├── music/                 shelfs, cards, rows, menus, upload modal…
+│   │   ├── player/                 PlayerBar, controls, seek bar, Now Playing sheet
+│   │   └── ui/                     Button, Modal, ConfirmDialog, skeletons, states…
+│   ├── hooks/                     useApiTracks, useDebouncedValue, useIsAdmin, …
+│   ├── lib/
+│   │   ├── data.ts                all Supabase reads/writes (likes, playlists, catalogue, admin CRUD)
+│   │   ├── storage.ts             upload/replace/delete helpers for the two buckets
+│   │   ├── song-form.ts           Zod validation + form mapping
+│   │   ├── jamendo.ts             Jamendo adapter (server only)
+│   │   ├── env.ts                 env validation with readable errors
+│   │   ├── constants.ts           genres, shelves, upload limits
+│   │   └── supabase/              browser client, server client, middleware helper
+│   ├── store/                     Zustand stores
+│   ├── types/music.ts             shared Track / CatalogueSong / row types
+│   └── proxy.ts                   Next.js middleware entry (session refresh)
+├── .env.local.example
+├── eslint.config.mjs
+├── next.config.ts
+├── package.json
+└── tsconfig.json
+```
+
+---
+
+## 5. Installation instructions
+
+### Prerequisites
+
+- Node.js **20.9+** (developed on Node 22)
 - npm 10+
-- A Supabase project (free tier is enough)
-- A Jamendo developer client id (free)
-- Optional: Google / GitHub OAuth apps for social login
+- A Supabase project (free tier is fine)
+- Optional: a Jamendo client id for the external catalogue
+
+### Steps
+
+```bash
+# 1. clone
+git clone https://github.com/<your-org>/<your-repo>.git
+cd soundify
+
+# 2. install dependencies
+npm install
+
+# 3. configure environment
+cp .env.local.example .env.local
+#   → fill in the Supabase URL + public key (see section 6)
+
+# 4. create the database objects
+#   → run supabase/schema.sql in the Supabase SQL editor (see section 7)
+
+# 5. start the app
+npm run dev
+#   http://localhost:3000
+```
+
+Then:
+
+1. Sign up in the app (Auth modal → Create account).
+2. Promote that account to administrator with the SQL in [section 7.4](#74-make-yourself-an-administrator).
+3. Open `/admin` and upload your first song.
 
 ---
 
-## 4. Installation
+## 6. Environment variable configuration
 
-```bash
-git clone <your-repo-url>
-cd Spotify            # repository root is the Soundify app
-npm install
+Copy `.env.local.example` → `.env.local`. Next.js only loads `.env.local` in development; set the same variables in your hosting provider for production.
+
+| Variable | Required | Scope | Purpose |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | ✅ | browser + server | `https://<project-ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅* | browser | Legacy anon JWT key |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | ✅* | browser | New `sb_publishable_…` key (either this or the anon key) |
+| `NEXT_PUBLIC_JAMENDO_CLIENT_ID` | optional | browser | Jamendo client id |
+| `JAMENDO_CLIENT_ID` | optional | server only | Same id, preferred by `/api/tracks` when present |
+| `JAMENDO_API_BASE_URL` | optional | server only | Point the adapter at a stub/proxy (used by `npm run test:api`) |
+
+\* The app reads whichever Supabase public key exists. Both are safe in the browser **because RLS protects the data**; they are not secrets.
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOi...
+# or, with newer projects:
+# NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+
+NEXT_PUBLIC_JAMENDO_CLIENT_ID=your_jamendo_client_id
+# JAMENDO_CLIENT_ID=your_jamendo_client_id
 ```
 
-Dependencies installed:
+### Never put these in the app
 
-```bash
-npm install zustand lucide-react @supabase/supabase-js @supabase/ssr zod sonner clsx tailwind-merge
+- `SUPABASE_SERVICE_ROLE_KEY` / `sb_secret_…` — bypasses RLS entirely. Only use it in a trusted script or the SQL editor.
+- Database passwords, OAuth client secrets.
+
+If Supabase variables are missing or malformed, the app renders a configuration banner instead of crashing, and `/api/config` reports `supabaseConfigured: false`.
+
+---
+
+## 7. Supabase setup instructions
+
+### 7.1 Create the project
+
+1. <https://supabase.com/dashboard> → **New project**.
+2. Choose an organisation, name, region and database password.
+3. Wait for provisioning to finish.
+
+### 7.2 Add the keys to the app
+
+Dashboard → **Project Settings → API keys** (or the **Connect to your project** modal) → copy:
+
+- **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`
+- **Publishable key** (or the legacy **anon** key) → `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+### 7.3 Run the schema
+
+1. Dashboard → **SQL Editor → New query**.
+2. Paste the whole of [`supabase/schema.sql`](supabase/schema.sql) and run it.
+3. The script is idempotent — re-running it is safe and is how you apply future updates.
+
+It creates the four application tables, the `app_admins` registry, helper functions, triggers, RLS policies, both storage buckets and the storage policies. See [section 9](#9-database-and-storage-configuration) for details.
+
+### 7.4 Make yourself an administrator
+
+1. Create an account through the app (`/` → *Log in* → *Create account*). If email confirmation is on, confirm the link first.
+2. Run this in the SQL editor, with your own email:
+
+```sql
+insert into public.app_admins (user_id, email)
+select id, email from auth.users where email = 'you@example.com'
+on conflict (user_id) do nothing;
+
+-- verify
+select a.user_id, a.email, u.email as auth_email
+from public.app_admins a
+join auth.users u on u.id = a.user_id;
 ```
 
-Scripts:
+3. Reload the app — a **Music manager** entry appears in the sidebar and `/admin` unlocks.
+
+To revoke access: `delete from public.app_admins where user_id = '<uuid>';`
+
+> There is deliberately **no API/policy** that can insert into `app_admins`. Promotion requires the SQL editor or a service-role script, so a normal user cannot escalate their own privileges.
+
+### 7.5 Auth settings
+
+Dashboard → **Authentication → URL configuration**:
+
+- **Site URL**: `http://localhost:3000`
+- **Redirect URLs**: `http://localhost:3000/**`, `http://127.0.0.1:3000/**`, plus your production domain (`https://your-app.vercel.app/**`)
+
+Dashboard → **Authentication → Providers → Email**:
+
+- Enable email/password. For local development, turning **Confirm email** off makes sign-up instant; the app also handles the "confirmation required" flow correctly.
+
+OAuth (optional) — **Providers → Google/GitHub**: add client id/secret from the provider console and use `https://<project-ref>.supabase.co/auth/v1/callback` as the provider callback URL. Soundify's `src/app/auth/callback/route.ts` exchanges the code and redirects home. OAuth was **not** exercised in this environment (no provider credentials).
+
+### 7.6 Storage buckets
+
+Created by the schema script (public read, owner-scoped writes):
+
+| Bucket | Public | Size limit | MIME types |
+| --- | --- | --- | --- |
+| `songs` | yes | 25 MB | `audio/mpeg`, `audio/mp3`, `audio/mpeg3`, `audio/x-mpeg-3` |
+| `images` | yes | 5 MB | `image/jpeg`, `image/png`, `image/webp`, `image/gif` |
+
+Client-side limits are stricter (20 MB audio, 4 MB images) and are validated before upload.
+
+---
+
+## 8. Development server commands
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Next dev server (Turbopack) on <http://localhost:3000> |
-| `npm run build` | Production build |
-| `npm run start` | Serve the production build |
-| `npm run lint` | ESLint (Next core-web-vitals + TypeScript rules) |
+| `npm run dev` | Next.js dev server with Turbopack on `:3000` |
+| `npm run build` | Production build (type-checks as part of the build) |
+| `npm start` | Serve the production build |
+| `npm run lint` | ESLint over the whole repo |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm run mock:jamendo` | Start the local Jamendo stub on `:4010` |
+| `npm run test:api` | 38 assertions against `/api/tracks` (needs the stub + dev server) |
 
----
-
-## 5. Environment variables
-
-Copy the example file and fill it in:
+Typical quality gate before committing:
 
 ```bash
-cp .env.local.example .env.local
+npm run typecheck && npm run lint && npm run build
 ```
 
-```env
-NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-NEXT_PUBLIC_JAMENDO_CLIENT_ID=your_jamendo_client_id
+To bind the dev server to all interfaces (containers, preview URLs):
 
-# Optional, server-only alias for the Jamendo id (takes precedence).
-# JAMENDO_CLIENT_ID=your_jamendo_client_id
-
-# Optional: point the adapter at a proxy/stub (used by the integration test).
-# JAMENDO_API_BASE_URL=http://127.0.0.1:4010/v3.0/tracks/
+```bash
+npm run dev -- -H 0.0.0.0 -p 3000
 ```
 
-Notes:
+### Deployment (Vercel)
 
-- Only the **anon / publishable** key is used. The **service_role** key is never referenced anywhere in the codebase.
-- The Jamendo client id is read **server-side only** inside `/api/tracks`; the browser never calls Jamendo directly.
-- If `NEXT_PUBLIC_SUPABASE_*` is missing the app renders a “Configuration required” banner instead of crashing.
-- If `NEXT_PUBLIC_JAMENDO_CLIENT_ID` / `JAMENDO_CLIENT_ID` is empty, `GET /api/config` reports `jamendoConfigured: false` and the home and genre pages show a **“Music catalogue not connected yet”** panel with the exact steps to get a free Jamendo Client ID (the Jamendo shelves are hidden instead of showing errors). The shelf endpoints still answer `503 MISSING_CLIENT_ID` if called directly.
-- Supabase’s dashboard now labels the public key **publishable key** (`sb_publishable_…`). Both styles are accepted: `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or the legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` (`src/lib/env.ts` reads whichever is present).
+1. Import the repo in Vercel (framework preset: Next.js).
+2. Add the environment variables from [section 6](#6-environment-variable-configuration).
+3. Deploy, then add the deployment URL to Supabase → Authentication → URL configuration.
+4. Re-run `supabase/schema.sql` for any new database project.
 
 ---
 
-## 6. Supabase setup
+## 9. Database and storage configuration
 
-### 6.1 Create the project
+### 9.1 Tables
 
-1. Go to <https://supabase.com/dashboard> → **New project**.
-2. Copy **Project URL** and **anon public key** from *Project Settings → API* into `.env.local`.
-
-### 6.2 Run the schema
-
-1. Open **SQL Editor** → **New query**.
-2. Paste the whole of [`supabase/schema.sql`](supabase/schema.sql) and run it.
-3. The script is idempotent: tables use `IF NOT EXISTS`, policies are dropped and recreated, buckets are upserted, so it is safe to run again.
-
-What it creates:
-
-| Table | Purpose | Key |
+| Table | Purpose | Key columns |
 | --- | --- | --- |
-| `liked_songs` | Per-user liked tracks (full metadata snapshot) | `(user_id, track_id)` |
-| `custom_songs` | Community uploads, public metadata | `id uuid` |
-| `playlists` | User playlists with public/private flag | `id uuid` |
-| `playlist_tracks` | Tracks inside playlists (`source` = `jamendo` \| `custom`) | `(playlist_id, track_id)` |
+| `custom_songs` | the public music catalogue (admin uploads + listener uploads) | `id`, `user_id`, `title`, `author`, `album`, `genre`, `release_year`, `description`, `audio_url`, `image_url`, `duration`, `created_at`, `updated_at` |
+| `liked_songs` | one row per user/track like, with a metadata snapshot | `(user_id, track_id)` PK |
+| `playlists` | user playlists, optionally public | `id`, `user_id`, `name`, `is_public` |
+| `playlist_tracks` | ordered tracks inside a playlist, with a metadata snapshot | `(playlist_id, track_id)` PK |
+| `app_admins` | who may manage the entire catalogue | `user_id` PK, `email` |
 
-### 6.3 Storage buckets
+Track ids are namespaced: `custom:<uuid>` for Supabase rows, `jamendo:<id>` for external tracks.
 
-The SQL also creates both buckets and their policies, so no dashboard clicking is required. To verify: **Storage** → you should see `songs` (public, 25 MB limit, audio MIME types) and `images` (public, 5 MB limit, image MIME types).
+`custom_songs` limits: title 1–200 characters, artist ≤120, album ≤160, genre ≤40, description ≤2000, release year 1900–2100 (checked in Postgres as well as in Zod).
 
-If you prefer creating them by hand:
+### 9.2 Row Level Security matrix
 
-1. **Storage → New bucket** → name `songs`, enable **Public bucket**, set file size limit `26214400`, allowed MIME types `audio/mpeg, audio/mp3`.
-2. Same for `images` with limit `5242880` and `image/jpeg, image/png, image/webp`.
-3. Re-run `supabase/schema.sql` so the storage policies are (re)created.
+| Table | anon | authenticated | admin |
+| --- | --- | --- | --- |
+| `custom_songs` | select all | select all; insert/update/delete **own rows** | select all; insert/update/delete **any row** |
+| `liked_songs` | — | select/insert/delete own | same as authenticated |
+| `playlists` | select public | select own or public; write own | same as authenticated |
+| `playlist_tracks` | select tracks of public playlists | select/write tracks of own playlists | same as authenticated |
+| `app_admins` | — | select **own row only** | select own row only |
 
-### 6.4 RLS matrix (enforced in the database, not the UI)
+`app_admins` has **no** insert/update/delete policies at all.
 
-| Table | SELECT | INSERT | UPDATE | DELETE |
-| --- | --- | --- | --- | --- |
-| `liked_songs` | own rows | own rows | – | own rows |
-| `custom_songs` | everyone (anon + auth) | owner only | owner only | owner only |
-| `playlists` | owner **or** `is_public` | owner only | owner only | owner only |
-| `playlist_tracks` | parent playlist is public **or** owned | parent playlist owner | parent playlist owner | parent playlist owner |
+### 9.3 Helper functions and triggers
 
-Storage policies:
+| Object | Kind | Purpose |
+| --- | --- | --- |
+| `public.is_admin(uuid default auth.uid())` | `security definer` SQL function | `true` when the uid is in `app_admins`; used by RLS policies without recursing into `app_admins` |
+| `public.track_like_counts()` | `security definer` SQL function | aggregate like counts per `track_id` (no user ids) for "Trending" |
+| `public.set_updated_at()` | trigger function | keeps `custom_songs.updated_at` accurate |
+| `public.sync_custom_song_refs()` | `security definer` trigger function | on edit, refreshes the denormalised copies in `liked_songs` / `playlist_tracks`; on delete, removes them |
 
-- `songs` and `images` are publicly readable.
-- Writes require `auth.role() = 'authenticated'` **and** the first path segment to equal `auth.uid()`, so a user can only create/overwrite/delete inside `user-id/….mp3`.
-- File size and MIME type are additionally enforced by the buckets themselves.
+Because of the sync trigger, deleting a song in the admin dashboard also removes it from every listener's liked list and playlists instead of leaving broken links.
 
-### 6.5 Auth settings used by this project
+### 9.4 Storage policies
 
-In **Authentication → Providers / URL configuration**:
+| Policy | Applies to | Rule |
+| --- | --- | --- |
+| `soundify_public_read` | anon, authenticated | read objects in `songs`/`images` |
+| `soundify_authenticated_upload` | authenticated | insert only inside your own `<uid>/` folder |
+| `soundify_owner_update` / `soundify_owner_delete` | authenticated | update/delete only inside your own folder |
+| `soundify_admin_upload` | authenticated admin | insert anywhere in the two buckets |
+| `soundify_admin_update` / `soundify_admin_delete` | authenticated admin | update/delete anywhere in the two buckets |
 
-- **Site URL**: `http://localhost:3000` for local work, and your production URL after deploying.
-- **Redirect URLs**: add `http://localhost:3000/**`, your Vercel domain `https://your-app.vercel.app/**`, and — for Arena/e2b previews — `https://*-*.e2b.app/**`.
-- **Email provider**: enabled. `mailer_autoconfirm` is on for this project so sign-up logs you straight in; turn it off in production if you want email confirmation.
-- Minimum password length 6 (matches the client-side Zod schema).
-
----
-
-## 7. OAuth setup (Google / GitHub)
-
-The client code is complete (`signInWithOAuth` + `/auth/callback` + `exchangeCodeForSession`). **No provider credentials exist for this project yet**, so the buttons currently return Supabase’s “provider is not enabled / missing client id” error until you do the following.
-
-### Google
-
-1. <https://console.cloud.google.com> → create/pick a project.
-2. **APIs & Services → OAuth consent screen** → External → fill app name + support email.
-3. **Credentials → Create credentials → OAuth client ID → Web application**.
-4. **Authorized JavaScript origins**: `http://localhost:3000`, `https://<your-domain>`.
-5. **Authorized redirect URI**: `https://<project-ref>.supabase.co/auth/v1/callback`.
-6. Copy client ID + secret into Supabase **Authentication → Providers → Google**, enable it, save.
-7. Add your app and preview domains to the Supabase redirect allow-list (§6.5).
-
-### GitHub
-
-1. <https://github.com/settings/developers> → **New OAuth App**.
-2. Homepage URL: your app URL. **Authorization callback URL**: `https://<project-ref>.supabase.co/auth/v1/callback`.
-3. Put the client ID + secret into Supabase **Authentication → Providers → GitHub**, enable it.
-4. Add the redirect URLs as above.
-
-The callback route only accepts same-origin relative `next` targets, so it cannot be used as an open redirect.
+Object paths always start with the uploader's user id (`<uid>/<uuid>.mp3`), which is what makes the owner rules enforceable.
 
 ---
 
-## 8. Jamendo setup
+## 10. Music upload and management
 
-1. Create a free account at <https://devportal.jamendo.com>.
-2. **Register your application** (name + description) and copy the **Client ID**.
-3. Put it in `.env.local` as `NEXT_PUBLIC_JAMENDO_CLIENT_ID` (or `JAMENDO_CLIENT_ID`), then restart the dev server.
+### 10.1 Administrator flow (recommended)
 
-How the integration works (`src/lib/jamendo.ts` → `src/app/api/tracks/route.ts`):
+1. Sign in with an account listed in `app_admins`.
+2. Sidebar → **Music manager**, or visit `/admin`.
+3. **Upload song** → choose an MP3 (≤20 MB) and optionally a cover (≤4 MB), fill in title (required), artist, album, genre, release year and description.
+4. **Publish song**. The row is written to `custom_songs`, the files to `songs`/`images`, and the duration is read from the file itself.
 
-- Endpoint: `https://api.jamendo.com/v3.0/tracks/` with only documented parameters:
-  `client_id`, `format=json`, `limit` (≤ 200), `offset`, `include=musicinfo licenses`, `audioformat=mp32`, `imagesize=400`, `type=single+albumtrack`, `fullcount=true`, `order`, `fuzzytags`, `namesearch`, `artist_name`.
-- **Trending**: `order=popularity_total`.
-- **Genres/shelves**: `fuzzytags` (OR semantics), e.g. `chill+lofi`, `electronic+beats`, `hiphop+hip-hop`, `jazz+classical`.
-- **Live search**: two parallel requests — `namesearch=<q>` (titles) and `artist_name=<q>` (artists) — merged and de-duplicated, title matches first.
-- **Pagination**: offset-based, `results_fullcount` drives `hasMore`; the genre page exposes “Load more”.
-- **Normalisation**: everything becomes the shared `Track` type with a namespaced id (`jamendo:12345` vs `custom:<uuid>`), so ids can never collide. Rows without a playable `audio` URL are dropped, missing artwork falls back to a gradient placeholder.
-- **Errors**: missing client id (503 `MISSING_CLIENT_ID`), invalid response, 429 rate limit, network failure, upstream rejection and empty results are all mapped to typed payloads the UI renders.
-- **Caching**: shelves are cached for 5 minutes (`fetch` revalidate + `Cache-Control: s-maxage`), searches are `no-store`.
-- **Attribution**: `shareurl` and `license_ccurl` are preserved on every track and surfaced in the track menu (“Open on Jamendo”), the Now Playing sheet and the home footer, as required by Jamendo’s terms.
+The song is immediately:
 
-Jamendo’s non-commercial terms apply: credit the artist and Jamendo, link back to the track page, don’t build a download/offline caching service. Soundify streams only and never offers downloads.
+- on the home page under **Community Uploads** (newest first),
+- in `/catalogue` under *Recently Added*, *All Songs*, its artist, album and genre,
+- searchable from `/search` (title and artist),
+- playable in the persistent player, likeable, and addable to playlists,
+- visible in the uploader's own **Library → Your uploads**.
 
----
+**Editing**: pencil icon → change metadata, keep or replace audio/cover, remove the cover, save. Replaced files are deleted from storage after the row is updated, and every listener's liked/playlist snapshot is refreshed by a trigger.
 
-## 9. Run locally
+**Deleting**: trash icon → confirmation dialog. The database row, storage objects, likes and playlist entries are all removed. This cannot be undone.
 
-```bash
-cp .env.local.example .env.local   # fill in values
-npm install
-npm run dev                        # http://localhost:3000
+**Searching/filtering**: free-text search (title, artist, album, genre), genre filter and sorting (newest, oldest, title, most liked) all run instantly over the loaded catalogue.
+
+### 10.2 Listener uploads
+
+Signed-in listeners can still upload their own track from **Library → Upload** (title + artist + MP3/cover). Those rows are owned by the listener (`custom_songs_insert_own`) and appear in the same catalogue, but a listener can only edit or delete **their own** rows. Administrators can manage everyone's rows.
+
+This is a pre-existing feature and does **not** grant any admin capability. If you want uploads to be reserved strictly for administrators, drop the owner policies in the SQL editor:
+
+```sql
+drop policy if exists "custom_songs_insert_own" on public.custom_songs;
+drop policy if exists "custom_songs_update_own" on public.custom_songs;
+drop policy if exists "custom_songs_delete_own" on public.custom_songs;
 ```
 
-Then, in the browser:
+(listener uploads are also hidden from the UI in that case by removing `UploadModal` from `AppShell`, but the database change above is the actual protection).
 
-1. Home loads shelves from `/api/tracks` (or shows the configuration error if the Jamendo id is missing).
-2. Sign up with any email + password (≥ 6 chars) once Supabase is configured.
-3. Like a song → it appears in **Liked Songs** and the sidebar count.
-4. Create a playlist → open it → add songs from any track menu (⋯ → *Add to playlist*).
-5. **Upload music** → pick an MP3 (+ optional cover) → it plays immediately and appears under *Community Uploads*, in search and in *Your Library*.
+### 10.3 Supported formats and limits
 
----
+- Audio: MP3 (`audio/mpeg`) up to 20 MB, enforced client-side and 25 MB by the bucket.
+- Cover art: JPG, PNG, WebP up to 4 MB (bucket also allows GIF, 5 MB).
+- Other formats (WAV, FLAC, OGG) are rejected with a clear message, because the `songs` bucket only accepts MP3 MIME types.
 
-## 10. Production build & deployment (Vercel)
+### 10.4 Manual SQL alternative
 
-```bash
-npm run lint
-npm run typecheck
-npm run build
-npm run start   # verify the production build locally
+You can still publish a song from the SQL editor, but the files must already exist in the public buckets:
+
+```sql
+insert into public.custom_songs
+  (user_id, title, author, album, genre, release_year, description,
+   audio_url, image_url, duration)
+values
+  ('<admin-uuid>', 'Track name', 'Artist', 'Album', 'Electronic', 2025, 'Notes',
+   'https://<project>.supabase.co/storage/v1/object/public/songs/<uid>/track.mp3',
+   'https://<project>.supabase.co/storage/v1/object/public/images/<uid>/cover.jpg',
+   214);
 ```
 
-Vercel:
-
-1. Push the repository to GitHub and **Import** it in Vercel.
-2. Framework preset: **Next.js** (build `npm run build`, output auto-detected).
-3. Add the three environment variables from §5 (plus the optional ones) for *Production* and *Preview*.
-4. Deploy, then add your Vercel domain to Supabase **Site URL / Redirect URLs** (§6.5) and to the OAuth providers (§7).
-5. Ensure the Supabase project is not paused; uploads/auth/REST calls happen directly from the browser to Supabase.
-
 ---
 
-## 11. Security notes
+## 11. Testing and verification
 
-- **RLS on every user-owned table** (verified with SQL tests, see §12).
-- **No service-role key** in the client, the repo, or any route.
-- **Never trust client-supplied user ids**: `user_id` always comes from the validated session (`auth.uid()`), and every insert policy re-checks it with `WITH CHECK`.
-- Uploads are validated for MIME type, extension, and size in the browser **and** by bucket configuration; storage policies bind writes to `auth.uid()` folders.
-- The OAuth callback whitelists relative `next` paths.
-- Password handling is entirely Supabase Auth (no custom password storage).
-- All third-party catalogue calls go through the server route, Zod validates query params (`limit` ≤ 40, `offset` ≤ 5000, enum modes), and user search text is sanitised before being used in PostgREST `ilike` filters.
+### 11.1 Automated checks (run in this environment)
 
----
+| Check | Command | Result |
+| --- | --- | --- |
+| TypeScript | `npm run typecheck` | ✅ no errors |
+| ESLint | `npm run lint` | ✅ 0 problems |
+| Production build | `npm run build` | ✅ 12 routes built (`/admin` and `/catalogue` included) |
+| Dev server smoke test | `curl` against `/`, `/catalogue`, `/admin`, `/search`, `/library` | ✅ all HTTP 200 |
+| Runtime config endpoint | `GET /api/config` | ✅ `{"supabaseConfigured":true,"jamendoConfigured":false}` (no Jamendo key set) |
+| Jamendo adapter (stubbed upstream) | `npm run test:api` | ✅ 38/38 assertions |
 
-## 12. Testing & verification
+### 11.2 Database / RLS tests (executed against the live Supabase project)
 
-Run the checks:
+Using two throw-away identities (an administrator and a normal listener) with `request.jwt.claims` set per role:
 
-```bash
-npm run lint        # ✅ 0 errors, 0 warnings
-npm run typecheck   # ✅ clean
-npm run build       # ✅ compiled + prerendered
-```
-
-### What was actually executed and verified here
-
-| Check | Result |
+| Test | Result |
 | --- | --- |
-| `npm run lint` / `typecheck` / `build` | Pass. Routes: `/`, `/search`, `/liked`, `/library`, `/genre/[slug]`, `/playlist/[id]`, `/api/tracks`, `/auth/callback`, `/_not-found` |
-| SSR of every page (`curl` against the dev server) | All 200 |
-| `/api/tracks` against a Jamendo-shaped stub (`node scripts/test-tracks-api.mjs`) | **38/38 assertions pass** — normalization, namespaced ids, unplayable-track filtering, `order=popularity_total`, `mp32`, `imagesize=400`, `include=musicinfo licenses`, pagination/`hasMore`, dual `namesearch`+`artist_name` search, empty results, 400 validation for unknown shelf/genre/mode, upstream failure mapping, cache headers |
-| Missing Jamendo key behaviour | `/api/tracks` returns `503 MISSING_CLIENT_ID` with a readable message and the UI shows an inline error state instead of fake data |
-| RLS in the real database (SQL as `authenticated`/`anon` with JWT claims) | ✅ cross-user insert into `liked_songs`/`playlist_tracks` rejected (42501); foreign playlist update/delete affected **0 rows**; user A saw only 1 playlist (B's public one), 1 public playlist track, 1 like (own) and 1 public custom song; `anon` sees public playlists + public custom songs but **0** liked songs; storage insert into another user's folder rejected; `storage.foldername()` policy expression resolves to the owner id |
-| Cascade cleanup | Deleting the test users removed their likes, playlists, playlist tracks and uploads |
-| Auth project configuration | Site URL + redirect allow-list (`localhost`, `*.e2b.app`, `*.vercel.app`) applied via the Supabase API |
+| Listener `is_admin()` | `false` |
+| Listener sees 0 rows in `app_admins` | ✅ |
+| Listener can read the public catalogue | ✅ |
+| Listener update/delete of another user's song | ✅ 0 rows affected (silently filtered) |
+| Listener inserting a row for another user | ✅ rejected with `42501` RLS violation |
+| Listener cannot insert into `app_admins` | ✅ no policy exists |
+| Admin can update another user's song | ✅ 1 row |
+| Admin can insert a song | ✅ |
+| Listener sees only their own `liked_songs` | ✅ |
+| anon sees 0 `liked_songs`, 0 `app_admins`, but full catalogue | ✅ |
+| anon `track_like_counts()` | ✅ returns aggregate counts only |
+| Admin edit syncs `liked_songs` + `playlist_tracks` snapshots | ✅ title/audio/duration propagated |
+| Admin delete removes likes + playlist entries | ✅ 0 rows left behind |
+| Storage: listener upload inside own folder | ✅ allowed |
+| Storage: listener upload inside another user's folder | ✅ rejected with `42501` |
+| Storage: admin upload into a listener's folder | ✅ allowed |
 
-### What could **not** be verified in this environment
+The temporary accounts and rows were deleted afterwards; the database now contains only the schema.
 
-- **Live Jamendo requests.** This sandbox's egress only allows a small allow-list of hosts, so `api.jamendo.com` is unreachable and **no Jamendo client id was available**. The adapter is verified against a stub that mirrors the documented response shape, not against the live API. Add a real client id and the same code path runs unchanged.
-- **Browser end-to-end tests** (clicking play, real audio decoding, mobile sheet interactions). No browser binary could be downloaded into the sandbox. The UI logic, store transitions and event wiring were reviewed and type-checked, but not exercised in a real browser here.
-- **Supabase sign-up / login / upload flows from the UI.** The sandbox cannot reach `https://<project>.supabase.co` (your browser can — all Supabase traffic is client-side). Database behaviour was verified directly in Postgres instead, and email signup is enabled with auto-confirm.
-- **Google / GitHub OAuth.** No provider credentials exist; the flow is implemented but untested until §7 is completed.
+### 11.3 Not verified in this environment (manual checklist for you)
+
+The sandbox has no browser and cannot reach `*.supabase.co` or `api.jamendo.com`, so file-transfer and playback paths could not be driven end-to-end. Please confirm these once, with a real browser and your own project:
+
+1. `/admin` → upload an MP3 + cover; confirm the row, both files and the duration.
+2. Play that song in the player and seek through it.
+3. Like it, add it to a playlist, and check `/liked`, `/library`, `/catalogue`, `/search`.
+4. Edit the title and replace the audio; confirm the player and playlists show the new data.
+5. Delete it; confirm it disappears from the catalogue and from your liked songs/playlists.
+6. Sign in as a non-admin account and confirm `/admin` shows the "administrator access required" screen.
+7. If you configure Jamendo, confirm the external shelves and `/search` results load.
+8. If you configure OAuth, confirm the redirect through `/auth/callback`.
+
+Nothing in this README claims those steps have already been executed.
 
 ---
 
-## 13. Troubleshooting
+## 12. Future improvements
 
-| Symptom | Fix |
+- **Playback telemetry** to rank "Trending" by plays rather than likes only.
+- **Album / artist entities** as first-class tables, with dedicated pages and cover art per album.
+- **Audio formats** beyond MP3 (requires adding MIME types to the bucket + transcoding).
+- **Streaming uploads** and background transcoding for large files (Supabase Edge Functions).
+- **Playlist artwork**, collaborative playlists, re-ordering by drag and drop.
+- **Admin roles/tiers** (uploader vs. full admin) and an audit log of catalogue changes.
+- **Rate-limited, signed URLs** for private catalogues (currently public buckets).
+- **Server-side search** (Postgres full-text or `pg_trgm`) once the catalogue grows past the 300-row client limit.
+- **Waveform seek bar, lyrics, queue drawer, sleep timer**.
+- **Automated E2E** (Playwright + a seeded test project) to cover the upload → play → edit → delete flow.
+
+---
+
+## 13. Security model
+
+- The browser only ever receives `NEXT_PUBLIC_SUPABASE_*` (public) keys; the service-role/secret key is never imported, referenced or documented as a client value.
+- Authorisation is enforced by **Postgres RLS**, not by the UI: hiding `/admin` is a convenience, while the policies are what actually stop a non-admin from writing.
+- `app_admins` has no write policies; promotion happens only in the SQL editor/service role.
+- Admin checks in policies go through a `security definer` function so policies cannot be bypassed or recursed into.
+- Uploads are validated by MIME type, extension and size in the client, and again by the bucket (`allowed_mime_types`, `file_size_limit`).
+- Storage paths are namespaced per user, so one account cannot overwrite another account's files; admins are the only exception, by design.
+- `track_like_counts()` exposes aggregates only — never user ids or per-user data.
+- Jamendo calls happen server-side so the client id can stay out of the bundle (public id, but still), and upstream errors are mapped to typed payloads rather than being re-thrown.
+
+---
+
+## 14. Troubleshooting
+
+| Symptom | Cause / fix |
 | --- | --- |
-| “Configuration required: NEXT_PUBLIC_SUPABASE_URL is missing” | Create `.env.local` from the example and restart `npm run dev`. |
-| Shelves show “The Jamendo client id is not configured” | Add `NEXT_PUBLIC_JAMENDO_CLIENT_ID` and restart. |
-| Shelves show “Could not reach the Jamendo catalog” | Network/proxy blocks outbound HTTPS; allow `api.jamendo.com`. |
-| Upload fails with “new row violates row-level security policy” | Run the latest `supabase/schema.sql` (storage + table policies). |
-| OAuth returns “provider is not enabled” | Configure the provider in Supabase (§7). |
-| Login redirects to `/?auth_error=...` | Redirect URL not allow-listed in Supabase (§6.5). |
+| "Supabase is not configured" banner | Missing/invalid `NEXT_PUBLIC_SUPABASE_URL` or public key. Fix `.env.local`, restart `npm run dev`. |
+| `/admin` says "administrator access required" | Your account is not in `app_admins`. Run the promotion SQL from §7.4 and reload. |
+| Upload fails with "new row violates row-level security policy" | Not signed in, not an admin, or the session expired. Sign in again. |
+| Upload fails with "mime type … is not supported" | The bucket only accepts MP3 audio and image files; convert the file first. |
+| Song plays in the catalogue but 404s | The storage object was removed outside the app. Edit the song and replace the audio. |
+| Catalogue shows "The catalogue is empty" | No rows in `custom_songs` yet — upload from `/admin`. |
+| Jamendo shelves show a setup panel | `NEXT_PUBLIC_JAMENDO_CLIENT_ID` is empty. Create an app at <https://devportal.jamendo.com>, copy the client id, restart. |
+| "Your permissions could not be checked" | Network/RLS problem talking to Supabase; check the browser console and your project status. |
+| `column custom_songs.album does not exist` | The schema update has not been applied. Re-run `supabase/schema.sql`, then `notify pgrst, 'reload schema';` in the SQL editor. |
+| Songs > 300 do not appear in `/catalogue` | By design: the catalogue loads the newest 300 rows client-side. Raise the limit in `fetchCatalogue()` or move to server-side search. |
+| Build fails on env vars | Next.js inlines `NEXT_PUBLIC_*` at build time; make sure they are set in the deployment environment. |
 
 ---
 
-## 14. Licences & attribution
+## 15. Licences and attribution
 
-- Music metadata and streams courtesy of **Jamendo** and the artists on it; each track links to its Jamendo page and shows its Creative Commons licence link where available.
-- Artist name and track title are displayed on every card, row and player surface.
-- Soundify itself is a demo project: no Spotify trademarks, logos or audio are used.
+- Jamendo tracks are streamed under their own Creative Commons licences. The UI shows artist credits and links back to the original Jamendo track page, as the API terms require. Check each track's `licenseUrl` before republishing.
+- Only upload audio you own or have permission to distribute. You are responsible for the music you publish to your own project.
+- Lucide icons are ISC licensed; Next.js, React and Tailwind are MIT; Supabase client libraries are Apache-2.0/MIT.
+- Soundify is an independent project and is not affiliated with Spotify.

@@ -2,11 +2,14 @@
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type {
+  CatalogueSong,
   CustomSongRow,
   LikedSongRow,
   Playlist,
   PlaylistTrack,
+  SongPayload,
   Track,
+  TrackLikeCountRow,
 } from "@/types/music";
 
 export class DataError extends Error {
@@ -30,6 +33,10 @@ function errorMessage(error: { message?: string } | null, fallback: string): str
   const message = error?.message?.trim();
   return message ? message : fallback;
 }
+
+/** Columns selected for every custom_songs read. */
+const SONG_COLUMNS =
+  "id, user_id, title, author, audio_url, image_url, duration, album, genre, release_year, description, created_at, updated_at";
 
 /** Strips characters that would break PostgREST filter syntax. */
 export function sanitizeFilterTerm(term: string): string {
@@ -61,6 +68,26 @@ export function trackFromCustomRow(row: CustomSongRow): Track {
     audioUrl: row.audio_url,
     duration: row.duration ?? 0,
     source: "custom",
+    album: row.album,
+    genre: row.genre,
+    releaseYear: row.release_year,
+    description: row.description,
+  };
+}
+
+/** Adds the database-only aggregates the catalogue views rely on. */
+export function catalogueSongFromRow(row: CustomSongRow, likeCount = 0): CatalogueSong {
+  return {
+    ...trackFromCustomRow(row),
+    dbId: row.id,
+    userId: row.user_id,
+    album: row.album,
+    genre: row.genre,
+    releaseYear: row.release_year,
+    description: row.description,
+    likeCount,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at ?? row.created_at,
   };
 }
 
@@ -129,7 +156,7 @@ export async function fetchCommunityTracks(options: {
 
   let query = supabase
     .from("custom_songs")
-    .select("id, user_id, title, author, audio_url, image_url, duration, created_at")
+    .select(SONG_COLUMNS)
     .order("created_at", { ascending: false })
     .limit(limit);
 
@@ -346,11 +373,151 @@ export async function fetchUserUploads(userId: string): Promise<Track[]> {
   const supabase = requireClient();
   const { data, error } = await supabase
     .from("custom_songs")
-    .select("id, user_id, title, author, audio_url, image_url, duration, created_at")
+    .select(SONG_COLUMNS)
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .returns<CustomSongRow[]>();
 
   if (error) throw new DataError(errorMessage(error, "Your uploads could not be loaded."));
   return (data ?? []).map(trackFromCustomRow);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                 Catalogue                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Aggregate like counts for every track. Backed by the `track_like_counts()`
+ * security-definer function so totals are public without exposing user ids.
+ * A failure here must never take the catalogue down, so it degrades to zeros.
+ */
+export async function fetchLikeCounts(): Promise<Record<string, number>> {
+  const supabase = requireClient();
+  const { data, error } = await supabase.rpc("track_like_counts");
+  if (error) return {};
+
+  const counts: Record<string, number> = {};
+  for (const row of (data ?? []) as TrackLikeCountRow[]) {
+    counts[row.track_id] = Number(row.like_count) || 0;
+  }
+  return counts;
+}
+
+/** Every published song, newest first, with its like count. */
+export async function fetchCatalogue(limit = 300): Promise<CatalogueSong[]> {
+  const supabase = requireClient();
+  const [songs, likeCounts] = await Promise.all([
+    supabase
+      .from("custom_songs")
+      .select(SONG_COLUMNS)
+      .order("created_at", { ascending: false })
+      .limit(limit)
+      .returns<CustomSongRow[]>(),
+    fetchLikeCounts(),
+  ]);
+
+  if (songs.error) {
+    throw new DataError(errorMessage(songs.error, "The music catalogue could not be loaded."));
+  }
+
+  return (songs.data ?? []).map((row) =>
+    catalogueSongFromRow(row, likeCounts[`custom:${row.id}`] ?? 0),
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              Admin operations                              */
+/* -------------------------------------------------------------------------- */
+
+async function requireUserId(): Promise<string> {
+  const supabase = requireClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    throw new DataError("You need to be signed in to manage the catalogue.");
+  }
+  return data.user.id;
+}
+
+/**
+ * Whether the signed-in user is listed in `app_admins`. This is only a UI hint:
+ * every write is independently checked by Row Level Security in Postgres.
+ */
+export async function checkIsAdmin(userId: string): Promise<boolean> {
+  const supabase = requireClient();
+  const { data, error } = await supabase
+    .from("app_admins")
+    .select("user_id")
+    .eq("user_id", userId)
+    .maybeSingle<{ user_id: string }>();
+  if (error) throw new DataError(errorMessage(error, "Your permissions could not be checked."));
+  return Boolean(data);
+}
+
+/** Inserts a catalogue row owned by the signed-in administrator. */
+export async function createSong(payload: SongPayload): Promise<string> {
+  const supabase = requireClient();
+  const userId = await requireUserId();
+
+  const { data, error } = await supabase
+    .from("custom_songs")
+    .insert({
+      user_id: userId,
+      title: payload.title,
+      author: payload.author,
+      album: payload.album,
+      genre: payload.genre,
+      release_year: payload.releaseYear,
+      description: payload.description,
+      audio_url: payload.audioUrl,
+      image_url: payload.imageUrl,
+      duration: Math.max(0, Math.round(payload.duration || 0)),
+    })
+    .select("id")
+    .single<{ id: string }>();
+
+  if (error || !data) {
+    throw new DataError(errorMessage(error, "The song could not be saved."));
+  }
+  return data.id;
+}
+
+/**
+ * Updates a catalogue row. RLS silently filters rows the caller may not touch,
+ * so an empty result is reported as a permission error instead of a success.
+ */
+export async function updateSong(id: string, payload: SongPayload): Promise<void> {
+  const supabase = requireClient();
+
+  const { data, error } = await supabase
+    .from("custom_songs")
+    .update({
+      title: payload.title,
+      author: payload.author,
+      album: payload.album,
+      genre: payload.genre,
+      release_year: payload.releaseYear,
+      description: payload.description,
+      audio_url: payload.audioUrl,
+      image_url: payload.imageUrl,
+      duration: Math.max(0, Math.round(payload.duration || 0)),
+    })
+    .eq("id", id)
+    .select("id");
+
+  if (error) throw new DataError(errorMessage(error, "The song could not be updated."));
+  if (!data || data.length === 0) {
+    throw new DataError("You do not have permission to edit this song.");
+  }
+}
+
+/** Deletes a catalogue row; likes and playlist entries are cleaned up by a trigger. */
+export async function deleteSong(id: string): Promise<void> {
+  const supabase = requireClient();
+
+  const { data, error } = await supabase.from("custom_songs").delete().eq("id", id).select("id");
+
+  if (error) throw new DataError(errorMessage(error, "The song could not be deleted."));
+  if (!data || data.length === 0) {
+    throw new DataError("You do not have permission to delete this song.");
+  }
 }

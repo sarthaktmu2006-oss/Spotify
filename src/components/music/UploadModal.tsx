@@ -14,29 +14,19 @@ import {
   IMAGE_MAX_BYTES,
   IMAGE_MIME_TYPES,
 } from "@/lib/constants";
+import {
+  buildStoragePath,
+  formatBytes,
+  readAudioDuration,
+  removePublicFiles,
+  uploadPublicFile,
+} from "@/lib/storage";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useCommunity } from "@/store/useCommunity";
 import { usePlayer } from "@/store/usePlayer";
 import { useUi } from "@/store/useUi";
 import { formatTime } from "@/lib/utils";
 import type { Track } from "@/types/music";
-
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
-  return `${Math.round(bytes / 1024)} KB`;
-}
-
-function newId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function extensionFor(file: File, fallback: string): string {
-  const fromName = file.name.split(".").pop()?.toLowerCase();
-  if (fromName && /^[a-z0-9]{2,5}$/.test(fromName)) return fromName;
-  const fromType = file.type.split("/").pop()?.toLowerCase();
-  return fromType || fallback;
-}
 
 export function UploadModal() {
   const open = useUi((state) => state.uploadModalOpen);
@@ -74,21 +64,12 @@ export function UploadModal() {
   // Read the duration locally so the catalog row is accurate before upload.
   useEffect(() => {
     if (!audioFile) return;
-    const objectUrl = URL.createObjectURL(audioFile);
-    const audio = new Audio();
-    audio.preload = "metadata";
-    audio.src = objectUrl;
-
-    const handleLoaded = () => {
-      const value = Math.round(Number.isFinite(audio.duration) ? audio.duration : 0);
-      setDuration(value > 0 ? value : 0);
-    };
-    audio.addEventListener("loadedmetadata", handleLoaded);
-
+    let active = true;
+    void readAudioDuration(audioFile).then((value) => {
+      if (active) setDuration(value);
+    });
     return () => {
-      audio.removeEventListener("loadedmetadata", handleLoaded);
-      audio.src = "";
-      URL.revokeObjectURL(objectUrl);
+      active = false;
     };
   }, [audioFile]);
 
@@ -171,30 +152,14 @@ export function UploadModal() {
 
     try {
       setStatusLabel("Uploading audio…");
-      audioPath = `${user.id}/${newId()}.${extensionFor(audioFile, "mp3")}`;
-      const audioUpload = await client.storage.from("songs").upload(audioPath, audioFile, {
-        contentType: audioFile.type || "audio/mpeg",
-        cacheControl: "3600",
-        upsert: false,
-      });
-      if (audioUpload.error) {
-        throw new Error(`Audio upload failed: ${audioUpload.error.message}`);
-      }
-      const audioUrl = client.storage.from("songs").getPublicUrl(audioPath).data.publicUrl;
+      audioPath = buildStoragePath(user.id, audioFile, "mp3");
+      const audioUrl = await uploadPublicFile(client, "songs", audioPath, audioFile);
 
       let imageUrl: string | null = null;
       if (coverFile) {
         setStatusLabel("Uploading cover art…");
-        imagePath = `${user.id}/${newId()}.${extensionFor(coverFile, "jpg")}`;
-        const imageUpload = await client.storage.from("images").upload(imagePath, coverFile, {
-          contentType: coverFile.type,
-          cacheControl: "3600",
-          upsert: false,
-        });
-        if (imageUpload.error) {
-          throw new Error(`Cover upload failed: ${imageUpload.error.message}`);
-        }
-        imageUrl = client.storage.from("images").getPublicUrl(imagePath).data.publicUrl;
+        imagePath = buildStoragePath(user.id, coverFile, "jpg");
+        imageUrl = await uploadPublicFile(client, "images", imagePath, coverFile);
       }
 
       setStatusLabel("Saving song…");
@@ -236,8 +201,8 @@ export function UploadModal() {
       handleClose();
     } catch (error) {
       // Roll back orphaned storage objects when the insert (or cover upload) fails.
-      if (imagePath) await client.storage.from("images").remove([imagePath]);
-      if (audioPath) await client.storage.from("songs").remove([audioPath]);
+      await removePublicFiles(client, "images", [imagePath]);
+      await removePublicFiles(client, "songs", [audioPath]);
       setStatusLabel(null);
       setFormError(
         error instanceof Error ? error.message : "The upload failed. Please try again.",

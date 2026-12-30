@@ -34,6 +34,7 @@ export function CommunityShelf() {
         error={error}
         onRetry={() => load(true)}
         onPlayAll={() => playQueue(tracks)}
+        seeAllHref="/catalogue"
         emptyMessage="No community uploads yet. Upload the first one!"
       />
       <Button
