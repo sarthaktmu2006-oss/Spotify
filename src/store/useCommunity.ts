@@ -14,6 +14,8 @@ interface CommunityState {
   version: number;
   load: (force?: boolean) => Promise<void>;
   addTrack: (track: Track) => void;
+  /** Refetch the shelf and bump `version` so dependent views refresh too. */
+  invalidate: () => Promise<void>;
 }
 
 export const useCommunity = create<CommunityState>()((set, get) => ({
@@ -44,5 +46,10 @@ export const useCommunity = create<CommunityState>()((set, get) => ({
       status: "ready",
       version: get().version + 1,
     });
+  },
+
+  invalidate: async () => {
+    set({ version: get().version + 1 });
+    await get().load(true);
   },
 }));

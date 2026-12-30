@@ -18,6 +18,39 @@ export interface Track {
   shareUrl?: string;
   /** Creative Commons licence deed for the recording. */
   licenseUrl?: string;
+  /** Catalogue metadata (Supabase uploads only, Jamendo leaves these empty). */
+  album?: string | null;
+  genre?: string | null;
+  releaseYear?: number | null;
+  description?: string | null;
+}
+
+/** A row of the Supabase catalogue, enriched with aggregates for the UI. */
+export interface CatalogueSong extends Track {
+  /** Database uuid of the custom_songs row. */
+  dbId: string;
+  userId: string;
+  album: string | null;
+  genre: string | null;
+  releaseYear: number | null;
+  description: string | null;
+  /** Number of users who liked this track (aggregate only, no user ids). */
+  likeCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Everything the admin form writes to custom_songs. */
+export interface SongPayload {
+  title: string;
+  author: string | null;
+  album: string | null;
+  genre: string | null;
+  releaseYear: number | null;
+  description: string | null;
+  audioUrl: string;
+  imageUrl: string | null;
+  duration: number;
 }
 
 export type RepeatMode = "off" | "all" | "one";
@@ -58,7 +91,17 @@ export interface CustomSongRow {
   audio_url: string;
   image_url: string | null;
   duration: number;
+  album: string | null;
+  genre: string | null;
+  release_year: number | null;
+  description: string | null;
   created_at: string;
+  updated_at: string;
+}
+
+export interface TrackLikeCountRow {
+  track_id: string;
+  like_count: number;
 }
 
 /** Raw Jamendo /tracks payload (only the fields Soundify consumes). */

@@ -1,17 +1,19 @@
 "use client";
 
-import { Heart, Library, LogOut, Upload, User } from "lucide-react";
+import { Disc3, Heart, Library, LogOut, ShieldCheck, Upload, User } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/components/auth/AuthProvider";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useUi } from "@/store/useUi";
 import { cn, initials } from "@/lib/utils";
 
 export function UserMenu() {
   const { user, signOut } = useAuth();
   const openUploadModal = useUi((state) => state.openUploadModal);
+  const { isAdmin } = useIsAdmin();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -107,6 +109,24 @@ export function UserMenu() {
           >
             <Library className="h-4 w-4" aria-hidden="true" /> Your Library
           </Link>
+          <Link
+            href="/catalogue"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-secondary transition hover:bg-white/10 hover:text-white"
+          >
+            <Disc3 className="h-4 w-4" aria-hidden="true" /> Catalogue
+          </Link>
+          {isAdmin ? (
+            <Link
+              href="/admin"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-accent transition hover:bg-white/10"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Music manager
+            </Link>
+          ) : null}
           <button
             type="button"
             role="menuitem"

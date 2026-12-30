@@ -1,6 +1,6 @@
 "use client";
 
-import { Home, Library, Search } from "lucide-react";
+import { Disc3, Home, Library, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
 const items = [
   { href: "/", label: "Home", icon: Home },
   { href: "/search", label: "Search", icon: Search },
-  { href: "/library", label: "Your Library", icon: Library },
+  { href: "/catalogue", label: "Catalogue", icon: Disc3 },
+  { href: "/library", label: "Library", icon: Library },
 ];
 
 export function MobileNavigation() {

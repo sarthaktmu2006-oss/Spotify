@@ -1,11 +1,12 @@
 "use client";
 
-import { Heart, Home, Library, ListMusic, Plus, Search, Upload } from "lucide-react";
+import { Disc3, Heart, Home, Library, ListMusic, Plus, Search, ShieldCheck, Upload } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Brand } from "@/components/layout/Brand";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useLibrary } from "@/store/useLibrary";
 import { useUi } from "@/store/useUi";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils";
 const navItems = [
   { href: "/", label: "Home", icon: Home },
   { href: "/search", label: "Search", icon: Search },
+  { href: "/catalogue", label: "Catalogue", icon: Disc3 },
 ];
 
 export function Sidebar() {
@@ -24,6 +26,7 @@ export function Sidebar() {
   const openCreatePlaylist = useUi((state) => state.openCreatePlaylist);
   const openAuthModal = useUi((state) => state.openAuthModal);
   const openUploadModal = useUi((state) => state.openUploadModal);
+  const { isAdmin } = useIsAdmin();
 
   const handleCreatePlaylist = () => {
     if (!user) {
@@ -64,6 +67,19 @@ export function Sidebar() {
               </Link>
             );
           })}
+          {isAdmin ? (
+            <Link
+              href="/admin"
+              aria-current={pathname === "/admin" ? "page" : undefined}
+              className={cn(
+                "flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-semibold transition",
+                pathname === "/admin" ? "text-accent" : "text-secondary hover:text-white",
+              )}
+            >
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+              Music manager
+            </Link>
+          ) : null}
         </nav>
       </div>
 
